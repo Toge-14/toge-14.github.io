@@ -1,28 +1,69 @@
-/* code rain background (lightweight, ~15 fps) */
+/* Minuteur de concentration + mode focus (sans animation, sans distraction) */
 (function () {
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  var c = document.createElement("canvas"); c.id = "rain"; document.body.appendChild(c);
-  var x = c.getContext("2d"), cols = [], size = 15, chars = "01{}[]();=>#$&|<>+-*/ifforwhilereturnint0x1FAI".split("");
-  function fit() {
-    c.width = innerWidth; c.height = innerHeight;
-    var n = Math.ceil(c.width / size); cols = [];
-    for (var i = 0; i < n; i++) cols.push(Math.random() * c.height / size);
+  var KEY = "s3focus";
+  var body = document.body;
+  function get(k, d) { try { var v = localStorage.getItem(KEY + k); return v === null ? d : v; } catch (e) { return d; } }
+  function set(k, v) { try { localStorage.setItem(KEY + k, v); } catch (e) {} }
+
+  /* ---- bouton focus dans la barre du haut ---- */
+  var top = document.querySelector(".topbar");
+  var fb = document.createElement("button");
+  fb.className = "focus-btn"; fb.id = "focusBtn"; fb.type = "button";
+  function setFocus(on) {
+    body.classList.toggle("focus", on); set("on", on ? "1" : "0");
+    fb.textContent = on ? "✕ Quitter le focus" : "🎯 Mode focus";
+    fb.setAttribute("aria-pressed", on ? "true" : "false");
   }
-  fit(); addEventListener("resize", fit);
-  var last = 0;
-  function frame(t) {
-    requestAnimationFrame(frame);
-    if (document.hidden || t - last < 66) return; last = t;
-    var light = document.documentElement.getAttribute("data-theme") === "light";
-    x.fillStyle = light ? "rgba(243,241,232,.12)" : "rgba(7,11,9,.14)"; x.fillRect(0, 0, c.width, c.height);
-    x.font = size + "px JetBrains Mono, monospace";
-    for (var i = 0; i < cols.length; i++) {
-      var ch = chars[(Math.random() * chars.length) | 0];
-      x.fillStyle = light ? "rgba(10,125,60,.6)" : (Math.random() > .96 ? "#d7ffe6" : "rgba(57,255,136,.75)");
-      x.fillText(ch, i * size, cols[i] * size);
-      if (cols[i] * size > c.height && Math.random() > .975) cols[i] = 0;
-      cols[i] += 1;
+  fb.onclick = function () { setFocus(!body.classList.contains("focus")); };
+  if (top) top.appendChild(fb);
+  setFocus(get("on", "0") === "1");
+
+  /* ---- minuteur ---- */
+  var box = document.createElement("div"); box.className = "timer";
+  box.innerHTML = '<span class="lab" id="tLab">Étude</span><span class="t" id="tTime">15:00</span>' +
+    '<button type="button" id="tGo" aria-label="Démarrer ou mettre en pause">▶</button>' +
+    '<button type="button" id="tRst" aria-label="Remettre à zéro">↺</button>' +
+    '<button type="button" id="tLen" aria-label="Changer la durée">15 min</button>';
+  body.appendChild(box);
+  var lens = [15, 20, 25], li = Math.max(0, lens.indexOf(parseInt(get("len", "15"), 10)));
+  var mode = "study", total = lens[li] * 60, left = total, end = 0, timerId = 0, baseTitle = document.title;
+
+  function fmt(s) { var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r; }
+  function show() {
+    document.getElementById("tTime").textContent = fmt(left);
+    document.getElementById("tLab").textContent = mode === "study" ? "Étude" : "Pause";
+    document.getElementById("tGo").textContent = timerId ? "⏸" : "▶";
+    document.getElementById("tLen").textContent = lens[li] + " min";
+    box.classList.toggle("brk", mode === "break");
+    document.title = timerId ? "(" + fmt(left) + ") " + baseTitle : baseTitle;
+  }
+  function beep() {
+    try {
+      var C = window.AudioContext || window.webkitAudioContext, a = new C(), o = a.createOscillator(), g = a.createGain();
+      o.type = "sine"; o.frequency.value = 660; g.gain.value = 0.06; o.connect(g); g.connect(a.destination);
+      o.start(); setTimeout(function () { o.stop(); a.close(); }, 450);
+    } catch (e) {}
+  }
+  function tick() {
+    left = Math.max(0, Math.round((end - Date.now()) / 1000));
+    if (left <= 0) {
+      clearInterval(timerId); timerId = 0; beep();
+      if (mode === "study") { mode = "break"; total = 5 * 60; box.classList.add("done"); }
+      else { mode = "study"; total = lens[li] * 60; box.classList.remove("done"); }
+      left = total;
     }
+    show();
   }
-  requestAnimationFrame(frame);
+  function startStop() {
+    if (timerId) { clearInterval(timerId); timerId = 0; left = Math.max(0, Math.round((end - Date.now()) / 1000)); }
+    else { box.classList.remove("done"); end = Date.now() + left * 1000; timerId = setInterval(tick, 500); }
+    show();
+  }
+  document.getElementById("tGo").onclick = startStop;
+  document.getElementById("tRst").onclick = function () { clearInterval(timerId); timerId = 0; mode = "study"; total = lens[li] * 60; left = total; box.classList.remove("done"); show(); };
+  document.getElementById("tLen").onclick = function () {
+    li = (li + 1) % lens.length; set("len", lens[li]);
+    if (!timerId && mode === "study") { total = lens[li] * 60; left = total; } show();
+  };
+  show();
 })();
